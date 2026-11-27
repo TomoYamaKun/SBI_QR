@@ -95,6 +95,7 @@ class QRFileManager:
                 files.append({
                     'path': filepath,
                     'date': stat_time.strftime('%Y-%m-%d'),
+                    'timestamp': stat_time.timestamp(), # タイムスタンプを追加
                     'filename': f,
                     'file_size': file_stat.st_size
                 })
@@ -103,8 +104,8 @@ class QRFileManager:
                 print(f"Error reading file stats for {f}: {e}")
                 continue
         
-        # 日付順にソート
-        files.sort(key=lambda x: x['date'])
+        # タイムスタンプ順にソート
+        files.sort(key=lambda x: x['timestamp'])
         
         # キャッシュを更新
         file_list_cache = files
@@ -243,6 +244,7 @@ def list_new_qr_files():
             file_metadata.append({
                 "filename": file_info['filename'],
                 "date": file_info['date'],
+                "timestamp": file_info['timestamp'], # タイムスタンプを返す
                 "size": file_info['file_size'],
                 "path": file_info['path']
             })
@@ -316,14 +318,3 @@ def delete_qr_file(filename):
     except Exception as e:
         print(f"Error deleting file: {e}")
         return jsonify({'success': False, 'error': str(e)})
-
-# --------------------------- サーバー実行 ---------------------------
-
-if __name__ == '__main__':
-    # 監視スレッドが起動する前に、初期スキャンを実行
-    file_manager = QRFileManager()
-    
-    # サーバー起動
-    print(f"--- [SYSTEM] Starting QR Read Server on http://{API_HOST}:{API_PORT} ---")
-    # 監視スレッドは before_first_request で起動されるため、ここでは通常のFlask実行を行う
-    app.run(host=API_HOST, port=API_PORT, debug=False)
