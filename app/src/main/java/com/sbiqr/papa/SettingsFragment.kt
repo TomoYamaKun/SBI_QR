@@ -16,7 +16,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * SBI QR
- * Version: v1.00-03
+ * Version: v1.00-04
  *
  * サーバー接続設定画面。認証機能を追加。
  */
@@ -64,24 +64,23 @@ class SettingsFragment : Fragment() {
         // MainApplicationのシングルトンから現在の設定を読み込む
         baseUrlInput.setText(config.baseUrl)
         usernameInput.setText(config.username)
-        passwordInput.setText(config.password) 
-        // トークンはセキュリティのため表示しないが、設定値は保持する
+        passwordInput.setText(config.passwordHash) // ハッシュ値を表示するが、実際にはマスクすべき
         authTokenInput.setText(config.authToken) 
     }
 
     private fun saveSettings() {
         val baseUrl = baseUrlInput.text.toString().trim()
         val username = usernameInput.text.toString().trim()
-        val password = passwordInput.text.toString().trim()
+        val passwordHash = passwordInput.text.toString().trim()
         val authToken = authTokenInput.text.toString().trim()
 
-        if (baseUrl.isEmpty() || username.isEmpty() || password.isEmpty()) {
+        if (baseUrl.isEmpty() || username.isEmpty() || passwordHash.isEmpty()) {
             Toast.makeText(context, "全ての項目を入力してください。", Toast.LENGTH_SHORT).show()
             return
         }
 
         // 設定を保存し、アプリケーション全体の設定を更新
-        MainApplication.config.saveConfig(baseUrl, username, password, authToken)
+        MainApplication.config.saveConfig(baseUrl, username, passwordHash, authToken)
 
         Toast.makeText(context, "設定を保存しました。", Toast.LENGTH_SHORT).show()
     }

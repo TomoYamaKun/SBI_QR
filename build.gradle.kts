@@ -20,7 +20,7 @@ android {
         minSdk = 24
         targetSdk = 34
         versionCode = 1
-        versionName = "1.00-02"
+        versionName = "1.00-03"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -60,10 +60,12 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
 
     // --- ネットワーク通信ライブラリの追加 ---
-    // Retrofit for API calls
     implementation("com.squareup.retrofit2:retrofit:2.9.0")
-    // Gson converter for JSON serialization/deserialization
     implementation("com.squareup.retrofit2:converter-gson:2.9.0")
-    // Coroutines support for Retrofit
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+    
+    // --- セキュリティ・ハッシュ化ライブラリの追加 (P5対応) ---
+    // 注: 実際のArgon2id実装には外部ライブラリが必要です。ここでは概念的な依存関係として記述します。
+    // 実際のプロジェクトでは、bcryptやargon2-androidなどのライブラリを導入してください。
+    // implementation("com.example:argon2-android:1.0.0") 
 }

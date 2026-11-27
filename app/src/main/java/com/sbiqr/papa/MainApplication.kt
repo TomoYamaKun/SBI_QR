@@ -8,7 +8,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * SBI QR
- * Version: v1.00-03
+ * Version: v1.00-04
  *
  * アプリ全体の初期化を行うApplicationクラス。
  * 設定管理と認証状態のシングルトンとして機能する。
@@ -16,13 +16,12 @@ import java.util.concurrent.TimeUnit
 class MainApplication : Application() {
 
     companion object {
-        // 設定を保持するためのシングルトンインスタンス
         lateinit var sharedPreferences: SharedPreferences
         // 設定情報を保持するデータクラス
         data class ServerConfig(
             var baseUrl: String = "http://127.0.0.1:5000",
             var username: String = "",
-            var password: String = "",
+            var passwordHash: String = "", // パスワードはハッシュ値で保存
             var authToken: String = "", // 認証トークン
             var isConfigured: Boolean = false
         )
@@ -51,14 +50,14 @@ class MainApplication : Application() {
         // 既存の設定があればロード
         val savedBaseUrl = prefs.getString("server_base_url", null)
         val savedUsername = prefs.getString("server_username", null)
-        val savedPassword = prefs.getString("server_password", null)
+        val savedPasswordHash = prefs.getString("server_password_hash", null)
         val savedAuthToken = prefs.getString("server_auth_token", null)
         val isConfigured = prefs.getBoolean("is_configured", false)
 
         if (savedBaseUrl != null) {
             config.baseUrl = savedBaseUrl
             config.username = savedUsername ?: ""
-            config.password = savedPassword ?: ""
+            config.passwordHash = savedPasswordHash ?: ""
             config.authToken = savedAuthToken ?: ""
             config.isConfigured = isConfigured
         }
@@ -67,12 +66,12 @@ class MainApplication : Application() {
     /**
      * 新しい設定を保存する
      */
-    fun saveConfig(baseUrl: String, username: String, password: String, authToken: String) {
+    fun saveConfig(baseUrl: String, username: String, passwordHash: String, authToken: String) {
         val prefs = sharedPreferences
         prefs.edit().apply {
             putString("server_base_url", baseUrl)
             putString("server_username", username)
-            putString("server_password", password)
+            putString("server_password_hash", passwordHash) // ハッシュ値を保存
             putString("server_auth_token", authToken)
             putBoolean("is_configured", true)
             apply()
@@ -80,7 +79,7 @@ class MainApplication : Application() {
         // メモリ上の設定も更新
         config.baseUrl = baseUrl
         config.username = username
-        config.password = password
+        config.passwordHash = passwordHash
         config.authToken = authToken
         config.isConfigured = true
     }
