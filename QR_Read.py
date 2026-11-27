@@ -27,6 +27,7 @@ DATA_DIR = "./data/qr_images"  # 実行ディレクトリ内の data/qr_images �
 QR_FILE_EXTENSION = ".png"
 API_HOST = "0.0.0.0"  
 API_PORT = 5000
+DB_FILE_PATH = os.path.join(DATA_DIR, "qr_queue.db") # DB_FILE_PATHをファイルの先頭に移動
 
 # --------------------------- グローバル状態 ---------------------------
 app = Flask(__name__)
