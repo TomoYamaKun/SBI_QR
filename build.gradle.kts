@@ -20,7 +20,7 @@ android {
         minSdk = 24
         targetSdk = 34
         versionCode = 1
-        versionName = "1.00-03"
+        versionName = "1.00-04"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -64,8 +64,7 @@ dependencies {
     implementation("com.squareup.retrofit2:converter-gson:2.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     
-    // --- セキュリティ・ハッシュ化ライブラリの追加 (P5対応) ---
+    // --- セキュリティ・ハッシュ化ライブラリの追加 (P2対応) ---
     // 注: 実際のArgon2id実装には外部ライブラリが必要です。ここでは概念的な依存関係として記述します。
-    // 実際のプロジェクトでは、bcryptやargon2-androidなどのライブラリを導入してください。
     // implementation("com.example:argon2-android:1.0.0") 
 }

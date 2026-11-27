@@ -13,6 +13,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.security.MessageDigest
+import java.util.Base64
 
 /**
  * SBI QR
@@ -64,7 +66,8 @@ class SettingsFragment : Fragment() {
         // MainApplicationのシングルトンから現在の設定を読み込む
         baseUrlInput.setText(config.baseUrl)
         usernameInput.setText(config.username)
-        passwordInput.setText(config.passwordHash) // ハッシュ値を表示するが、実際にはマスクすべき
+        // パスワードはハッシュ値として表示されるが、セキュリティのためマスク表示を推奨
+        passwordInput.setText(config.passwordHash) 
         authTokenInput.setText(config.authToken) 
     }
 

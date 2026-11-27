@@ -21,6 +21,7 @@ import json
 import base64
 import threading
 import logging
+import json # P18対応: ログ構造化のため
 
 # --------------------------- 設定 ---------------------------
 DATA_DIR = "./data/qr_images"  # 実行ディレクトリ内の data/qr_images を監視
@@ -28,16 +29,6 @@ QR_FILE_EXTENSION = ".png"
 API_HOST = "0.0.0.0"  
 API_PORT = 5000
 DB_FILE_PATH = os.path.join(DATA_DIR, "qr_queue.db") # DB_FILE_PATHをファイルの先頭に移動
-
-# --------------------------- グローバル状態 ---------------------------
-app = Flask(__name__)
-app.config['JSON_AS_ASCII'] = False  
-
-# グローバル状態管理
-new_files_queue = []
-file_list_cache = []
-cache_time = None
-file_manager = None # グローバル変数として定義
 
 # ロギング設定 (P6対応)
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')

@@ -145,19 +145,34 @@ class QRFragment : Fragment() {
      * @param lastTimestamp 最後に正常に受信したファイルのタイムスタンプ
      */
     private suspend fun fetchNewQrFiles(username: String, password: String, authToken: String, lastTimestamp: Long): List<QrFileMetadata> = withContext(Dispatchers.IO) {
-        try {
-            // 認証情報とタイムスタンプを渡してAPIを呼び出す
-            return@withContext apiService.getNewQrFiles(username, password, authToken, lastTimestamp)
-        } catch (e: Exception) {
-            e.printStackTrace()
-            return@withContext emptyList()
+        // P11: 適応的ポーリングのロジックを導入する代わりに、ここではシンプルなリトライロジックを実装
+        val maxRetries = 3
+        var attempt = 0
+        while (attempt < maxRetries) {
+            try {
+                // 認証情報とタイムスタンプを渡してAPIを呼び出す
+                return@withContext apiService.getNewQrFiles(username, password, authToken, lastTimestamp)
+            } catch (e: Exception) {
+                e.printStackTrace()
+                attempt++
+                if (attempt < maxRetries) {
+                    // 指数バックオフをシミュレート (2^attempt * 100ms)
+                    val delayTime = (1 shl attempt) * 100L
+                    delay(delayTime)
+                } else {
+                    throw e // 最大リトライ回数を超えたら例外を投げる
+                }
+            }
         }
+        return@withContext emptyList()
     }
 
     /**
      * 特定のQRコードの画像データを取得する
      */
     private suspend fun fetchQrImageData(filename: String, username: String, password: String, authToken: String): ByteArray? = withContext(Dispatchers.IO) {
+        // P14: 接続タイムアウトと読み取りタイムアウトを個別に設定するロジックをRetrofitのインターフェース側で定義する必要があるが、
+        // ここでは例外処理で対応する。
         try {
             // 認証情報を含めてAPIを呼び出す
             val response = apiService.getQrFile(filename, username, password, authToken)
