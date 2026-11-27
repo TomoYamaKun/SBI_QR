@@ -51,8 +51,9 @@ class QRFragment : Fragment() {
         val baseUrl = MainApplication.config.baseUrl
         val username = MainApplication.config.username
         val password = MainApplication.config.password
+        val authToken = MainApplication.config.authToken
 
-        if (MainApplication.config.isConfigured) {
+        if (MainApplication.config.isConfigured && authToken.isNotEmpty()) {
             // Retrofitサービスの初期化
             apiService = Retrofit.Builder()
                 .baseUrl(baseUrl)
@@ -61,7 +62,7 @@ class QRFragment : Fragment() {
                 .create(QrApiService::class.java)
 
             // サーバー設定が完了している場合、ポーリングを開始する
-            startQrPolling(username, password)
+            startQrPolling(username, password, authToken)
         } else {
             // 設定が未完了の場合
             statusTextView.text = "設定が必要です。設定画面からサーバー情報を入力してください。"
@@ -74,7 +75,7 @@ class QRFragment : Fragment() {
     /**
      * サーバーへのポーリングを開始する
      */
-    private fun startQrPolling(username: String, password: String) {
+    private fun startQrPolling(username: String, password: String, authToken: String) {
         statusTextView.text = "サーバーに接続中..."
         progressBar.visibility = View.VISIBLE
 
@@ -83,7 +84,7 @@ class QRFragment : Fragment() {
             while (isActive) {
                 try {
                     // 1. 新しいファイルがあるかチェック
-                    val newFiles = fetchNewQrFiles(username, password)
+                    val newFiles = fetchNewQrFiles(username, password, authToken)
 
                     if (newFiles.isNotEmpty()) {
                         // 新しいファイルが見つかった場合、最初のファイルを処理する
@@ -91,14 +92,14 @@ class QRFragment : Fragment() {
                         statusTextView.text = "新しいQRコードを検出しました: ${firstFile.filename}"
                         
                         // 2. 画像データを取得
-                        val imageData = fetchQrImageData(firstFile.filename, username, password)
+                        val imageData = fetchQrImageData(firstFile.filename, username, password, authToken)
 
                         if (imageData != null) {
                             // 3. 画像をImageViewに表示
                             displayQrImage(imageData)
                             
                             // 4. 処理完了後、サーバーからファイルを削除する
-                            deleteQrFile(firstFile.filename, username, password)
+                            deleteQrFile(firstFile.filename, username, password, authToken)
                             statusTextView.text = "QRコードを受信し、処理を完了しました。"
                         } else {
                             statusTextView.text = "画像の取得に失敗しました。"
@@ -120,10 +121,10 @@ class QRFragment : Fragment() {
     /**
      * サーバーに新しいQRコードのメタデータ一覧を問い合わせる
      */
-    private suspend fun fetchNewQrFiles(username: String, password: String): List<QrFileMetadata> = withContext(Dispatchers.IO) {
+    private suspend fun fetchNewQrFiles(username: String, password: String, authToken: String): List<QrFileMetadata> = withContext(Dispatchers.IO) {
         try {
             // 認証情報を含めてAPIを呼び出す
-            return@withContext apiService.getNewQrFiles(username, password)
+            return@withContext apiService.getNewQrFiles(username, password, authToken)
         } catch (e: Exception) {
             e.printStackTrace()
             return@withContext emptyList()
@@ -133,12 +134,12 @@ class QRFragment : Fragment() {
     /**
      * 特定のQRコードの画像データを取得する
      */
-    private suspend fun fetchQrImageData(filename: String, username: String, password: String): ByteArray? = withContext(Dispatchers.IO) {
+    private suspend fun fetchQrImageData(filename: String, username: String, password: String, authToken: String): ByteArray? = withContext(Dispatchers.IO) {
         try {
             // 認証情報を含めてAPIを呼び出す
-            val response = apiService.getQrFile(filename, username, password)
+            val response = apiService.getQrFile(filename, username, password, authToken)
             
-            if (response.success) {
+            if (response.success && response.image_base64 != null) {
                 // Base64文字列をバイト配列にデコード
                 return@withContext java.util.Base64.getDecoder().decode(response.image_base64)
             } else {
@@ -161,10 +162,10 @@ class QRFragment : Fragment() {
     /**
      * サーバーからファイルを削除する
      */
-    private suspend fun deleteQrFile(filename: String, username: String, password: String) = withContext(Dispatchers.IO) {
+    private suspend fun deleteQrFile(filename: String, username: String, password: String, authToken: String) = withContext(Dispatchers.IO) {
         try {
             // 認証情報を含めてAPIを呼び出す
-            apiService.deleteQrFile(filename, username, password)
+            apiService.deleteQrFile(filename, username, password, authToken)
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -202,11 +203,25 @@ data class QrFileResponse(
  */
 interface QrApiService {
     @GET("api/qr/new_files")
-    suspend fun getNewQrFiles(@Query("username") username: String, @Query("password") password: String): List<QrFileMetadata>
+    suspend fun getNewQrFiles(
+        @Query("username") username: String, 
+        @Query("password") password: String, 
+        @Header("Authorization") authToken: String
+    ): List<QrFileMetadata>
 
     @GET("api/qr/file/{filename}")
-    suspend fun getQrFile(@Path("filename") filename: String, @Query("username") username: String, @Query("password") password: String): QrFileResponse
+    suspend fun getQrFile(
+        @Path("filename") filename: String, 
+        @Query("username") username: String, 
+        @Query("password") password: String, 
+        @Header("Authorization") authToken: String
+    ): QrFileResponse
 
     @DELETE("api/qr/file/{filename}")
-    suspend fun deleteQrFile(@Path("filename") filename: String, @Query("username") username: String, @Query("password") password: String)
+    suspend fun deleteQrFile(
+        @Path("filename") filename: String, 
+        @Query("username") username: String, 
+        @Query("password") password: String, 
+        @Header("Authorization") authToken: String
+    )
 }

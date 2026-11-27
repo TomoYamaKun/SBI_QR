@@ -9,7 +9,7 @@ import android.content.SharedPreferences
  * Version: v1.00-02
  *
  * アプリ全体の初期化を行うApplicationクラス。
- * 設定管理のシングルトンとして機能する。
+ * 設定管理と認証状態のシングルトンとして機能する。
  */
 class MainApplication : Application() {
 
@@ -21,6 +21,7 @@ class MainApplication : Application() {
             var baseUrl: String = "http://127.0.0.1:5000",
             var username: String = "",
             var password: String = "",
+            var authToken: String = "", // 新規追加: 認証トークン
             var isConfigured: Boolean = false
         )
         var config: ServerConfig = ServerConfig()
@@ -49,12 +50,14 @@ class MainApplication : Application() {
         val savedBaseUrl = prefs.getString("server_base_url", null)
         val savedUsername = prefs.getString("server_username", null)
         val savedPassword = prefs.getString("server_password", null)
+        val savedAuthToken = prefs.getString("server_auth_token", null) // 新規追加
         val isConfigured = prefs.getBoolean("is_configured", false)
 
         if (savedBaseUrl != null) {
             config.baseUrl = savedBaseUrl
             config.username = savedUsername ?: ""
             config.password = savedPassword ?: ""
+            config.authToken = savedAuthToken ?: "" // 新規追加
             config.isConfigured = isConfigured
         }
     }
@@ -62,12 +65,13 @@ class MainApplication : Application() {
     /**
      * 新しい設定を保存する
      */
-    fun saveConfig(baseUrl: String, username: String, password: String) {
+    fun saveConfig(baseUrl: String, username: String, password: String, authToken: String) {
         val prefs = sharedPreferences
         prefs.edit().apply {
             putString("server_base_url", baseUrl)
             putString("server_username", username)
             putString("server_password", password)
+            putString("server_auth_token", authToken) // 新規追加
             putBoolean("is_configured", true)
             apply()
         }
@@ -75,6 +79,7 @@ class MainApplication : Application() {
         config.baseUrl = baseUrl
         config.username = username
         config.password = password
+        config.authToken = authToken // 新規追加
         config.isConfigured = true
     }
 }
