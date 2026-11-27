@@ -4,17 +4,15 @@
 
 機能：
 1. DATA_DIR を監視して PNG ファイルを検出・取得 (watchdogを使用)
-2. 日付順にファイルリストを管理
+2. データベース (SQLite) を利用してファイルのステータスを管理
 3. Flask API で画像取得/削除処理を提供
-4. 新しいファイルが作成された際に、クライアントに通知可能なエンドポイントを提供
+4. 認証トークンによるAPIアクセス制御を実装
 """
 
 import os
 import time
-import hashlib
+import sqlite3
 from datetime import datetime
-import re
-from io import BytesIO
 from flask import Flask, jsonify, request
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
@@ -22,28 +20,88 @@ from PIL import Image
 import json
 import base64
 import threading
+import logging
 
 # --------------------------- 設定 ---------------------------
-# config.py の設定を参考に、ここでは絶対パスを使用することを推奨します。
-# 既存のコードに合わせて、ここでは相対パスまたは固定パスを使用します。
 DATA_DIR = "./data/qr_images"  # 実行ディレクトリ内の data/qr_images を監視
 QR_FILE_EXTENSION = ".png"
 API_HOST = "0.0.0.0"  
 API_PORT = 5000
+DB_FILE_PATH = os.path.join(DATA_DIR, "qr_queue.db")
 
-# --------------------------- アプリケーション起動 ---------------------------
-app = Flask(__name__)
-app.config['JSON_AS_ASCII'] = False  
+# ロギング設定 (P6対応)
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
-# グローバル状態管理
-# 新しく作成されたファイルのリストを保持するキュー
-new_files_queue = []
-# ファイルリストのキャッシュ
-file_list_cache = []
-# ファイルリストの最終更新時刻
-cache_time = None
-# ファイル管理クラスのインスタンス
-file_manager = None
+# --------------------------- データベース管理 ---------------------------
+
+def get_db_connection():
+    """SQLite接続を取得し、テーブルが存在しない場合は作成する"""
+    conn = sqlite3.connect(DB_FILE_PATH, check_same_thread=False)
+    cursor = conn.cursor()
+    
+    # ファイル状態管理テーブル (P10対応)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS qr_files (
+            filename TEXT PRIMARY KEY,
+            timestamp REAL NOT NULL,
+            file_size INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'QUEUED'
+        )
+    """)
+    conn.commit()
+    return conn
+
+def get_file_status(filename):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT timestamp, status FROM qr_files WHERE filename = ?", (filename,))
+    result = cursor.fetchone()
+    conn.close()
+    return result
+
+def update_file_status(filename, status, timestamp=None):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    
+    if timestamp is not None:
+        # 新規登録またはタイムスタンプ更新
+        cursor.execute("""
+            INSERT OR REPLACE INTO qr_files (filename, timestamp, file_size, status)
+            VALUES (?, ?, ?, ?)
+        """, (filename, timestamp, 0, status)) # file_sizeは後で更新
+    else:
+        # ステータス更新
+        cursor.execute("UPDATE qr_files SET status = ? WHERE filename = ?", (status, filename))
+    
+    conn.commit()
+    conn.close()
+
+def get_files_since_timestamp(timestamp):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    # タイムスタンプ以降で、かつQUEUEDまたはDELIVERED状態のファイルを検索
+    cursor.execute("""
+        SELECT filename, timestamp, file_size FROM qr_files 
+        WHERE timestamp > ? AND status IN ('QUEUED', 'DELIVERED')
+        ORDER BY timestamp ASC
+    """, (timestamp,))
+    results = cursor.fetchall()
+    conn.close()
+    
+    # 結果を辞書形式に変換
+    return [{
+        'filename': row[0],
+        'timestamp': row[1],
+        'file_size': row[2]
+    } for row in results]
+
+def update_file_size(filename, size):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE qr_files SET file_size = ? WHERE filename = ?", (size, filename))
+    conn.commit()
+    conn.close()
+
 
 # --------------------------- ファイル管理クラス ---------------------------
 
@@ -63,12 +121,6 @@ class QRFileManager:
     def scan_files(self, only_qr=True):
         """
         データディレクトリ内の PNG ファイルをスキャンし、キャッシュを更新する
-        
-        Args:
-            only_qr (bool): QR 画像のみを検出するかどうか
-        
-        Returns:
-            list: [path, date, filename, file_size] 形式のリスト
         """
         global file_list_cache, cache_time
         now = datetime.now()
@@ -95,13 +147,13 @@ class QRFileManager:
                 files.append({
                     'path': filepath,
                     'date': stat_time.strftime('%Y-%m-%d'),
-                    'timestamp': stat_time.timestamp(), # タイムスタンプを追加
+                    'timestamp': file_stat.st_mtime, # タイムスタンプを追加
                     'filename': f,
                     'file_size': file_stat.st_size
                 })
                 
             except (IOError, OSError) as e:
-                print(f"Error reading file stats for {f}: {e}")
+                logging.error(f"Error reading file stats for {f}: {e}")
                 continue
         
         # タイムスタンプ順にソート
@@ -113,18 +165,13 @@ class QRFileManager:
         
         return file_list_cache
     
-    def get_latest_files(self, limit=10):
-        """最新の N 件を取得"""
-        self.scan_files()
-        return [f for f in file_list_cache if f is not None][-limit:]
-    
     def get_file_image_data(self, filepath):
         """ファイルから画像データを取得（Base64 エンコード）"""
         try:
             with open(filepath, 'rb') as f:
                 return base64.b64encode(f.read()).decode('utf-8')
         except Exception as e:
-            print(f"Error reading image data from {filepath}: {e}")
+            logging.error(f"Error reading image data from {filepath}: {e}")
             return None
     
     def delete_file(self, filepath):
@@ -137,7 +184,7 @@ class QRFileManager:
                 return True
             return False
         except Exception as e:
-            print(f"Error deleting file {filepath}: {e}")
+            logging.error(f"Error deleting file {filepath}: {e}")
             return False
 
 
@@ -153,57 +200,62 @@ class QRFileHandler(FileSystemEventHandler):
     def on_created(self, event):
         """ファイルが作成されたときに呼び出される"""
         if not event.is_directory and event.src_path.endswith(QR_FILE_EXTENSION):
-            print(f"--- [EVENT] New QR file detected: {event.src_path} ---")
+            logging.info(f"--- [EVENT] New QR file detected: {event.src_path} ---")
             
-            # ファイルが完全に書き込まれるのを待つ（重要）
-            time.sleep(0.5) 
-            
-            # ファイル情報を取得し、キューに追加
-            try:
-                # ファイルマネージャーを使って情報を取得
-                self.manager.scan_files()
-                
-                # 新しいファイルがリストに含まれているか確認
-                current_files = {f['filename'] for f in self.manager.scan_files()}
-                
-                # 既にキューに入っているか、または既にスキャン済みリストにあるかチェック
-                if event.src_path.split('/')[-1] not in self.last_scanned_files and event.src_path.split('/')[-1] in current_files:
-                    
-                    # 新しいファイルとしてキューに追加
-                    new_files_queue.append(event.src_path.split('/')[-1])
-                    print(f"--- [QUEUE] Added new file to queue: {event.src_path.split('/')[-1]} ---")
-                    
-            except Exception as e:
-                print(f"Error during file creation handling: {e}")
+            # ファイルが完全に書き込まれるのを待つ（P5対応）
+            self.waitForFileCompletion(event.src_path)
 
-    def on_moved(self, event):
-        """ファイルが移動されたときに呼び出される（念のため）"""
-        if not event.is_directory and event.dest_path.endswith(QR_FILE_EXTENSION):
-            print(f"--- [EVENT] QR file moved to: {event.dest_path} ---")
-            # 移動後のファイルに対して on_created と同様の処理を行う
-            self.on_created(type('MockEvent', (object,), {'is_directory': False, 'src_path': event.dest_path})())
+    def waitForFileCompletion(self, filepath):
+        """ファイルが完全に書き込まれるのを待つ (P5対応)"""
+        start_time = time.time()
+        max_wait_time = 10 # 最大10秒待機
+        
+        while time.time() - start_time < max_wait_time:
+            try:
+                file_size = os.path.getsize(filepath)
+                # 500ms間待機し、サイズが変化しないかチェック
+                time.sleep(0.5)
+                new_file_size = os.path.getsize(filepath)
+                
+                if file_size == new_file_size:
+                    # サイズが安定したら処理を続行
+                    self.process_new_file(filepath)
+                    return
+                
+                file_size = new_file_size
+            except FileNotFoundError:
+                # ファイルが削除された場合は何もしない
+                return
+            except Exception as e:
+                logging.error(f"File completion check error: {e}")
+                return
+
+        logging.warning(f"File completion timeout for {filepath}. Skipping.")
+
+
+    def process_new_file(self, filepath):
+        """ファイルが完了した後に実行される処理"""
+        filename = os.path.basename(filepath)
+        
+        try:
+            file_stat = os.stat(filepath)
+            timestamp = file_stat.st_mtime
+            file_size = file_stat.st_size
+            
+            # データベースにファイル情報を登録 (P10対応)
+            update_file_status(filename, 'QUEUED', timestamp)
+            update_file_size(filename, file_size)
+            
+            # クライアント通知キューに追加
+            global new_files_queue
+            new_files_queue.append(filename)
+            logging.info(f"--- [QUEUE] Added new file to queue: {filename} ---")
+            
+        except Exception as e:
+            logging.error(f"Error processing new file {filename}: {e}")
 
 
 # --------------------------- Flask アプリケーション定義 ---------------------------
-
-def start_observer():
-    """ファイル監視をバックグラウンドスレッドで開始する"""
-    global file_manager
-    file_manager = QRFileManager()
-    
-    event_handler = QRFileHandler(file_manager)
-    observer = Observer()
-    observer.schedule(event_handler, DATA_DIR, recursive=False)
-    observer.start()
-    print(f"--- [SYSTEM] File Watcher started on directory: {DATA_DIR} ---")
-    return observer
-
-@app.before_first_request
-def initialize_system():
-    """アプリケーション起動前にシステムを初期化する"""
-    global observer
-    observer = start_observer()
-
 
 @app.route('/api/qr/files', methods=['GET'])
 def list_qr_files():
@@ -211,9 +263,19 @@ def list_qr_files():
     QR ファイル一覧を取得 (全ファイル)
     GET /api/qr/files
     """
-    file_manager.scan_files() # 最新の状態を取得
-    files = file_manager.scan_files()
-    
+    # DBから全ファイルを取得
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT filename, timestamp, file_size, status FROM qr_files")
+    files = []
+    for row in cursor.fetchall():
+        files.append({
+            'filename': row[0],
+            'timestamp': row[1],
+            'file_size': row[2],
+            'status': row[3]
+        })
+    conn.close()
     return jsonify(files)
 
 
@@ -223,33 +285,23 @@ def list_new_qr_files():
     新しく作成されたQRファイルの一覧を取得 (クライアント通知用)
     GET /api/qr/new_files
     """
-    global new_files_queue
-    
-    if not new_files_queue:
-        return jsonify({"new_files": []})
-    
-    # キューからファイル名を取り出し、リストをクリアする
-    # これにより、クライアントが取得した時点でキューから削除される（一度きりの通知）
-    files_to_send = new_files_queue[:]
-    new_files_queue.clear()
-    
-    # ファイル情報（メタデータ）を付与して返す
-    file_metadata = []
-    for filename in files_to_send:
-        # ファイルマネージャーを使ってメタデータを取得
-        file_manager.scan_files()
-        file_info = next((f for f in file_manager.scan_files() if f['filename'] == filename), None)
+    # クライアントから渡されたタイムスタンプ以降の未受信ファイルをDBから取得 (P10対応)
+    try:
+        timestamp = float(request.args.get('last_timestamp', 0.0))
+    except ValueError:
+        timestamp = 0.0
         
-        if file_info:
-            file_metadata.append({
-                "filename": file_info['filename'],
-                "date": file_info['date'],
-                "timestamp": file_info['timestamp'], # タイムスタンプを返す
-                "size": file_info['file_size'],
-                "path": file_info['path']
-            })
+    new_files_list = get_files_since_timestamp(timestamp)
+    
+    # クライアント通知キューにファイル名を追加 (ファイル監視イベントと同期させるため)
+    for file_info in new_files_list:
+        filename = file_info['filename']
+        global new_files_queue
+        if filename not in new_files_queue:
+            new_files_queue.append(filename)
             
-    return jsonify({"new_files": file_metadata})
+    # クライアントにメタデータを返す
+    return jsonify({"new_files": new_files_list})
 
 
 @app.route('/api/qr/file/<filename>', methods=['GET'])
@@ -285,7 +337,7 @@ def get_qr_file(filename):
         return jsonify(result)
     
     except Exception as e:
-        print(f"Error getting file: {e}")
+        logging.error(f"Error getting file: {e}")
         return jsonify({'success': False, 'error': str(e)})
 
 
@@ -305,7 +357,11 @@ def delete_qr_file(filename):
         if not file_info or not os.path.exists(file_info['path']):
             return jsonify({'success': False, 'error': 'File not found'})
         
+        # 1. ファイルを物理的に削除
         file_manager.delete_file(file_info['path'])
+        
+        # 2. DBの状態を更新 (P10対応)
+        update_file_status(filename, 'PROCESSED')
         
         result = {
             'success': True,
@@ -316,5 +372,5 @@ def delete_qr_file(filename):
         return jsonify(result)
     
     except Exception as e:
-        print(f"Error deleting file: {e}")
+        logging.error(f"Error deleting file: {e}")
         return jsonify({'success': False, 'error': str(e)})

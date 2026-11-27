@@ -3,10 +3,12 @@ package com.sbiqr.papa
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
+import java.util.concurrent.TimeUnit
 
 /**
  * SBI QR
- * Version: v1.00-02
+ * Version: v1.00-03
  *
  * アプリ全体の初期化を行うApplicationクラス。
  * 設定管理と認証状態のシングルトンとして機能する。
@@ -21,7 +23,7 @@ class MainApplication : Application() {
             var baseUrl: String = "http://127.0.0.1:5000",
             var username: String = "",
             var password: String = "",
-            var authToken: String = "", // 新規追加: 認証トークン
+            var authToken: String = "", // 認証トークン
             var isConfigured: Boolean = false
         )
         var config: ServerConfig = ServerConfig()
@@ -50,14 +52,14 @@ class MainApplication : Application() {
         val savedBaseUrl = prefs.getString("server_base_url", null)
         val savedUsername = prefs.getString("server_username", null)
         val savedPassword = prefs.getString("server_password", null)
-        val savedAuthToken = prefs.getString("server_auth_token", null) // 新規追加
+        val savedAuthToken = prefs.getString("server_auth_token", null)
         val isConfigured = prefs.getBoolean("is_configured", false)
 
         if (savedBaseUrl != null) {
             config.baseUrl = savedBaseUrl
             config.username = savedUsername ?: ""
             config.password = savedPassword ?: ""
-            config.authToken = savedAuthToken ?: "" // 新規追加
+            config.authToken = savedAuthToken ?: ""
             config.isConfigured = isConfigured
         }
     }
@@ -71,7 +73,7 @@ class MainApplication : Application() {
             putString("server_base_url", baseUrl)
             putString("server_username", username)
             putString("server_password", password)
-            putString("server_auth_token", authToken) // 新規追加
+            putString("server_auth_token", authToken)
             putBoolean("is_configured", true)
             apply()
         }
@@ -79,7 +81,7 @@ class MainApplication : Application() {
         config.baseUrl = baseUrl
         config.username = username
         config.password = password
-        config.authToken = authToken // 新規追加
+        config.authToken = authToken
         config.isConfigured = true
     }
 }

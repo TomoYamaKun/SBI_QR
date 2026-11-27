@@ -16,7 +16,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * SBI QR
- * Version: v1.00-02
+ * Version: v1.00-03
  *
  * サーバー接続設定画面。認証機能を追加。
  */

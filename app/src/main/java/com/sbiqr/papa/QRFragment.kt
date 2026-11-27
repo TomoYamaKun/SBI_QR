@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Button
 import androidx.fragment.app.Fragment
 import kotlinx.coroutines.*
 import retrofit2.Retrofit
@@ -18,7 +19,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * SBI QR
- * Version: v1.00-02
+ * Version: v1.00-03
  *
  * QR受信・表示画面。サーバーと通信し、QRコードデータを取得する。
  */
