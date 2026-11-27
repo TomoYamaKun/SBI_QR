@@ -1,7 +1,7 @@
 package com.sbiqr.papa
 
 import android.graphics.Bitmap
-import android.graphics.Color
+import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -11,7 +11,9 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.fragment.app.Fragment
 import kotlinx.coroutines.*
-import java.net.URL
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
+import retrofit2.http.*
 import java.util.concurrent.TimeUnit
 
 /**
@@ -28,6 +30,9 @@ class QRFragment : Fragment() {
 
     // ネットワーク通信用のスコープ
     private val coroutineScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+
+    // Retrofitサービスインスタンス
+    private lateinit var apiService: QrApiService
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -48,8 +53,15 @@ class QRFragment : Fragment() {
         val password = MainApplication.config.password
 
         if (MainApplication.config.isConfigured) {
+            // Retrofitサービスの初期化
+            apiService = Retrofit.Builder()
+                .baseUrl(baseUrl)
+                .addConverterFactory(GsonConverterFactory.create())
+                .build()
+                .create(QrApiService::class.java)
+
             // サーバー設定が完了している場合、ポーリングを開始する
-            startQrPolling(baseUrl, username, password)
+            startQrPolling(username, password)
         } else {
             // 設定が未完了の場合
             statusTextView.text = "設定が必要です。設定画面からサーバー情報を入力してください。"
@@ -62,7 +74,7 @@ class QRFragment : Fragment() {
     /**
      * サーバーへのポーリングを開始する
      */
-    private fun startQrPolling(baseUrl: String, username: String, password: String) {
+    private fun startQrPolling(username: String, password: String) {
         statusTextView.text = "サーバーに接続中..."
         progressBar.visibility = View.VISIBLE
 
@@ -71,7 +83,7 @@ class QRFragment : Fragment() {
             while (isActive) {
                 try {
                     // 1. 新しいファイルがあるかチェック
-                    val newFiles = fetchNewQrFiles(baseUrl, username, password)
+                    val newFiles = fetchNewQrFiles(username, password)
 
                     if (newFiles.isNotEmpty()) {
                         // 新しいファイルが見つかった場合、最初のファイルを処理する
@@ -79,14 +91,14 @@ class QRFragment : Fragment() {
                         statusTextView.text = "新しいQRコードを検出しました: ${firstFile.filename}"
                         
                         // 2. 画像データを取得
-                        val imageData = fetchQrImageData(baseUrl, firstFile.filename, username, password)
+                        val imageData = fetchQrImageData(firstFile.filename, username, password)
 
                         if (imageData != null) {
                             // 3. 画像をImageViewに表示
                             displayQrImage(imageData)
                             
                             // 4. 処理完了後、サーバーからファイルを削除する
-                            deleteQrFile(baseUrl, firstFile.filename, username, password)
+                            deleteQrFile(firstFile.filename, username, password)
                             statusTextView.text = "QRコードを受信し、処理を完了しました。"
                         } else {
                             statusTextView.text = "画像の取得に失敗しました。"
@@ -108,26 +120,10 @@ class QRFragment : Fragment() {
     /**
      * サーバーに新しいQRコードのメタデータ一覧を問い合わせる
      */
-    private suspend fun fetchNewQrFiles(baseUrl: String, username: String, password: String): List<QrFileMetadata> = withContext(Dispatchers.IO) {
-        // 実際には認証ヘッダーを付与する必要がありますが、ここでは簡略化します
-        val url = "$baseUrl/api/qr/new_files"
-        
-        // ネットワークリクエストのシミュレーション
-        // 実際の開発では Retrofit を使用します
+    private suspend fun fetchNewQrFiles(username: String, password: String): List<QrFileMetadata> = withContext(Dispatchers.IO) {
         try {
-            // 実際のネットワーク呼び出しをここに記述
-            // val response = apiService.getNewQrFiles(url, username, password)
-            
-            // --- シミュレーション ---
-            delay(500) // ネットワーク遅延をシミュレート
-            // サーバーが新しいファイルを提供していると仮定
-            if (System.currentTimeMillis() % 10 == 0L) {
-                 return@withContext listOf(
-                    QrFileMetadata("test_qr_${System.currentTimeMillis()}.png", "2024-01-01", 1024, "/path/to/file.png")
-                )
-            }
-            return@withContext emptyList()
-            // --------------------
+            // 認証情報を含めてAPIを呼び出す
+            return@withContext apiService.getNewQrFiles(username, password)
         } catch (e: Exception) {
             e.printStackTrace()
             return@withContext emptyList()
@@ -137,19 +133,17 @@ class QRFragment : Fragment() {
     /**
      * 特定のQRコードの画像データを取得する
      */
-    private suspend fun fetchQrImageData(baseUrl: String, filename: String, username: String, password: String): ByteArray? = withContext(Dispatchers.IO) {
-        val url = "$baseUrl/api/qr/file/$filename"
-        
+    private suspend fun fetchQrImageData(filename: String, username: String, password: String): ByteArray? = withContext(Dispatchers.IO) {
         try {
-            // 実際のネットワーク呼び出しをここに記述
-            // val response = apiService.getQrFile(url, username, password)
+            // 認証情報を含めてAPIを呼び出す
+            val response = apiService.getQrFile(filename, username, password)
             
-            // --- シミュレーション ---
-            delay(500) // ネットワーク遅延をシミュレート
-            // Base64文字列を模擬的に返す
-            val base64Image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
-            return@withContext java.util.Base64.getDecoder().decode(base64Image)
-            // --------------------
+            if (response.success) {
+                // Base64文字列をバイト配列にデコード
+                return@withContext java.util.Base64.getDecoder().decode(response.image_base64)
+            } else {
+                return@withContext null
+            }
         } catch (e: Exception) {
             e.printStackTrace()
             return@withContext null
@@ -160,23 +154,20 @@ class QRFragment : Fragment() {
      * 取得したバイト配列をImageViewに表示する
      */
     private fun displayQrImage(imageData: ByteArray) {
-        val bitmap = android.graphics.BitmapFactory.decodeByteArray(imageData, 0, imageData.size)
+        val bitmap = BitmapFactory.decodeByteArray(imageData, 0, imageData.size)
         qrImageView.setImageBitmap(bitmap)
     }
 
     /**
      * サーバーからファイルを削除する
      */
-    private suspend fun deleteQrFile(baseUrl: String, filename: String, username: String, password: String) = withContext(Dispatchers.IO) {
-        val url = "$baseUrl/api/qr/file/$filename"
-        
-        // 実際のネットワーク呼び出しをここに記述
-        // apiService.deleteQrFile(url, username, password)
-        
-        // --- シミュレーション ---
-        delay(300)
-        println("Successfully deleted file $filename from server.")
-        // --------------------
+    private suspend fun deleteQrFile(filename: String, username: String, password: String) = withContext(Dispatchers.IO) {
+        try {
+            // 認証情報を含めてAPIを呼び出す
+            apiService.deleteQrFile(filename, username, password)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
     }
 
     override fun onDestroy() {
@@ -195,3 +186,27 @@ data class QrFileMetadata(
     val size: Int,
     val path: String
 )
+
+/**
+ * QRコード画像データレスポンスのデータクラス
+ */
+data class QrFileResponse(
+    val success: Boolean,
+    val filename: String,
+    val image_base64: String?,
+    val metadata: Map<String, Any>?
+)
+
+/**
+ * サーバーAPIとの通信を定義するインターフェース (Retrofitで使用)
+ */
+interface QrApiService {
+    @GET("api/qr/new_files")
+    suspend fun getNewQrFiles(@Query("username") username: String, @Query("password") password: String): List<QrFileMetadata>
+
+    @GET("api/qr/file/{filename}")
+    suspend fun getQrFile(@Path("filename") filename: String, @Query("username") username: String, @Query("password") password: String): QrFileResponse
+
+    @DELETE("api/qr/file/{filename}")
+    suspend fun deleteQrFile(@Path("filename") filename: String, @Query("username") username: String, @Query("password") password: String)
+}
