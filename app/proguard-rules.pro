@@ -20,3 +20,8 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
+# --- Retrofit and Gson Preservation Rules ---
+# Retrofit and Gsonが依存するクラスが難読化されないように設定
+-keep class retrofit2.** { *; }
+-keep class com.google.gson.** { *; }
+-keep class java.util.Base64 { *; }
