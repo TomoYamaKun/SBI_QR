@@ -8,6 +8,7 @@
 4. 認証トークンによるAPIアクセス制御を実装 (トークン有効期限チェックを含む)
 5. ファイル監視とAPI処理を分離し、メッセージキューを介して連携 (S3対応)
 6. ログ出力時に機密情報をマスキング (S4対応)
+7. DBを唯一の真実の源泉とする設計を徹底 (S5対応)
 """
 
 import os
@@ -49,14 +50,10 @@ class MaskingFormatter(logging.Formatter):
     def format(self, record):
         message = super().format(record)
         # 機密情報マスキングのロジック
-        # 認証トークンやパスワード、QRペイロード（Base64文字列）を検出してマスキング
-        
         # 1. トークン/認証情報マスキング (Bearer TOKEN_...)
         message = message.replace("Bearer TOKEN_", "Bearer *****")
         
         # 2. Base64データマスキング (一般的なBase64のパターンを検出)
-        # 例: iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg== のような長い文字列
-        # ここでは、ログメッセージ内の長いBase64文字列を検出してマスキングする簡易的な処理を行う
         import re
         message = re.sub(r'[a-zA-Z0-9+/]{50,}', '********', message)
         
@@ -319,6 +316,7 @@ class QRFileHandler(FileSystemEventHandler):
             file_size = file_stat.st_size
             
             # データベースにファイル情報を登録 (P10対応)
+            # DBを真実の源泉とするため、ここでQUEUEDとして登録する
             update_file_status(filename, 'QUEUED', timestamp)
             update_file_size(filename, file_size)
             
