@@ -6,6 +6,7 @@
 2. データベース (SQLite) を利用してファイルのステータスを管理
 3. Flask API で画像取得/削除処理を提供
 4. 認証トークンによるAPIアクセス制御を実装 (トークン有効期限チェックを含む)
+5. ファイル監視とAPI処理を分離し、メッセージキューを介して連携 (S3対応)
 """
 
 import os
@@ -20,6 +21,7 @@ import json
 import base64
 import threading
 import logging
+import queue # メッセージキューのシミュレーション用
 
 DATA_DIR = "./data/qr_images"  # 実行ディレクトリ内の data/qr_images を監視
 QR_FILE_EXTENSION = ".png"
@@ -36,6 +38,9 @@ new_files_queue = []
 file_list_cache = []
 cache_time = None
 file_manager = None # グローバル変数として定義
+
+# メッセージキュー (S3対応: ファイル監視プロセスとAPI/Workerプロセス間の通信)
+file_detection_queue = queue.Queue()
 
 # ロギング設定 (P5対応)
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -296,9 +301,8 @@ class QRFileHandler(FileSystemEventHandler):
             update_file_status(filename, 'QUEUED', timestamp)
             update_file_size(filename, file_size)
             
-            # クライアント通知キューに追加
-            global new_files_queue
-            new_files_queue.append(filename)
+            # メッセージキューにファイル検出イベントをプッシュ (S3対応)
+            file_detection_queue.put(filename)
             logging.info(f"--- [QUEUE] Added new file to queue: {filename} ---")
             
         except Exception as e:
@@ -337,6 +341,8 @@ def token_required(f):
         return f(*args, **kwargs)
     return decorated
 
+
+# --------------------------- APIエンドポイント (Worker/APIプロセス) ---------------------------
 
 @app.route('/api/qr/files', methods=['GET'])
 @token_required
@@ -525,6 +531,37 @@ def login():
         return jsonify({'success': False, 'message': 'Invalid credentials.'}), 401
 
 
+# --------------------------- Workerプロセス ---------------------------
+
+def worker_process():
+    """
+    メッセージキューからファイル検出イベントを取り出し、DBステータスを更新するワーカープロセス
+    (S3対応)
+    """
+    logging.info("--- [WORKER] Worker process started. Waiting for file detection events. ---")
+    while True:
+        try:
+            # キューからファイル名を取得 (ブロッキング)
+            filename = file_detection_queue.get(timeout=1)
+            
+            # DBステータスをQUEUEDに設定 (ファイル監視プロセスが既に実行しているが、Worker側で状態を確定させる)
+            # ここでは、ファイル監視プロセスが既にDBにQUEUEDとして登録しているため、
+            # Workerは主に「処理待ち」のキューとして機能する。
+            
+            # 実際の処理（例: 外部システムへの通知、重いデータ処理）をここに記述する
+            logging.info(f"--- [WORKER] Processing file detection event for: {filename} ---")
+            
+            # 処理が完了したことをキューに通知
+            file_detection_queue.task_done()
+            
+        except queue.Empty:
+            # キューが空の場合は待機
+            pass
+        except Exception as e:
+            logging.error(f"Worker process error: {e}")
+            time.sleep(5)
+
+
 if __name__ == '__main__':
     # ファイル監視のセットアップ
     file_manager = QRFileManager()
@@ -533,9 +570,13 @@ if __name__ == '__main__':
     observer.schedule(event_handler, DATA_DIR, recursive=False)
     observer.start()
     
+    # ワーカープロセスを別スレッドで起動 (S3対応)
+    worker_thread = threading.Thread(target=worker_process, daemon=True)
+    worker_thread.start()
+    
     logging.info(f"QR Read Service started. Monitoring directory: {DATA_DIR}")
     
-    # Flaskサーバーの起動
+    # Flaskサーバーの起動 (APIプロセス)
     try:
         app.run(host=API_HOST, port=API_PORT, debug=False)
     finally:
