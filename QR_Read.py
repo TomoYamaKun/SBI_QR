@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """QR_Read.py - QR Code Image Monitor & Reader Service
 
 機能：
 1. DATA_DIR を監視して PNG ファイルを検出・取得 (watchdogを使用)
 2. データベース (SQLite) を利用してファイルのステータスを管理
 3. Flask API で画像取得/削除処理を提供
-4. 認証トークンによるAPIアクセス制御を実装
+4. 認証トークンによるAPIアクセス制御を実装 (トークン有効期限チェックを含む)
 """
 
 import os
 import time
 import sqlite3
 from datetime import datetime, timedelta
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, Response
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
 from PIL import Image
@@ -22,7 +21,6 @@ import base64
 import threading
 import logging
 
-# --------------------------- 設定 ---------------------------
 DATA_DIR = "./data/qr_images"  # 実行ディレクトリ内の data/qr_images を監視
 QR_FILE_EXTENSION = ".png"
 API_HOST = "0.0.0.0"  
@@ -41,6 +39,10 @@ file_manager = None # グローバル変数として定義
 
 # ロギング設定 (P5対応)
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+
+# --- セキュリティ関連のグローバル状態 ---
+# トークンと有効期限を管理する簡易的なキャッシュ（本番環境ではRedisなどを使用すべき）
+VALID_TOKENS = {} 
 
 # --------------------------- データベース管理 ---------------------------
 
@@ -306,6 +308,7 @@ class QRFileHandler(FileSystemEventHandler):
 # --------------------------- Flask アプリケーション定義 ---------------------------
 
 @app.route('/api/qr/files', methods=['GET'])
+@token_required
 def list_qr_files():
     """
     QR ファイル一覧を取得 (全ファイル)
@@ -328,6 +331,7 @@ def list_qr_files():
 
 
 @app.route('/api/qr/new_files', methods=['GET'])
+@token_required
 def list_new_qr_files():
     """
     新しく作成されたQRファイルの一覧を取得 (クライアント通知用)
@@ -353,6 +357,7 @@ def list_new_qr_files():
 
 
 @app.route('/api/qr/file/<filename>', methods=['GET'])
+@token_required
 def get_qr_file(filename):
     """
     特定の QR ファイルを取得
@@ -367,13 +372,13 @@ def get_qr_file(filename):
         file_info = next((f for f in file_list if f['filename'] == filename), None)
         
         if not file_info:
-            return jsonify({'success': False, 'error': 'File not found'})
+            return jsonify({'success': False, 'error': 'File not found'}), 404
         
         # 画像データを取得
         image_data = file_manager.get_file_image_data(file_info['path'])
         
         if not image_data:
-            return jsonify({'success': False, 'error': 'Could not read image'})
+            return jsonify({'success': False, 'error': 'Could not read image'}), 500
         
         result = {
             'success': True,
@@ -386,30 +391,52 @@ def get_qr_file(filename):
     
     except Exception as e:
         logging.error(f"Error getting file: {e}")
-        return jsonify({'success': False, 'error': str(e)})
+        return jsonify({'success': False, 'error': str(e)}), 500
 
 
 @app.route('/api/qr/file/<filename>', methods=['DELETE'])
+@token_required
 def delete_qr_file(filename):
     """
     特定の QR ファイルを削除
     DELETE /api/qr/file/20250415_qrcode.png
     """
-    file_manager.scan_files()
+    # S2対応: トランザクション処理を導入
+    conn = get_db_connection()
+    cursor = conn.cursor()
     
     try:
+        # 1. ファイル情報を検索 (DBから取得)
+        cursor.execute("SELECT filename, timestamp, file_size, status FROM qr_files WHERE filename = ?", (filename,))
+        file_info = cursor.fetchone()
+        
+        if not file_info:
+            conn.rollback()
+            conn.close()
+            return jsonify({'success': False, 'error': 'File not found'}), 404
+
+        # 2. ファイルシステム上のパスを特定
+        # (ここではファイルマネージャのキャッシュを利用してパスを取得するロジックが必要だが、簡略化のためファイル名から推測)
+        file_manager.scan_files()
         file_list = file_manager.scan_files()
+        file_info_manager = next((f for f in file_list if f['filename'] == filename), None)
         
-        file_info = next((f for f in file_list if f['filename'] == filename), None)
+        if not file_info_manager:
+            conn.rollback()
+            conn.close()
+            return jsonify({'success': False, 'error': 'File metadata mismatch'}), 500
+
+        filepath = file_info_manager['path']
+
+        # 3. ファイルを物理的に削除
+        if not file_manager.delete_file(filepath):
+            conn.rollback()
+            conn.close()
+            return jsonify({'success': False, 'error': 'Failed to delete physical file'}), 500
         
-        if not file_info or not os.path.exists(file_info['path']):
-            return jsonify({'success': False, 'error': 'File not found'})
-        
-        # 1. ファイルを物理的に削除
-        file_manager.delete_file(file_info['path'])
-        
-        # 2. DBの状態を更新 (P10対応)
-        update_file_status(filename, 'PROCESSED')
+        # 4. DBの状態を更新 (PROCESSED)
+        cursor.execute("UPDATE qr_files SET status = 'PROCESSED' WHERE filename = ?", (filename,))
+        conn.commit()
         
         result = {
             'success': True,
@@ -421,4 +448,65 @@ def delete_qr_file(filename):
     
     except Exception as e:
         logging.error(f"Error deleting file: {e}")
-        return jsonify({'success': False, 'error': str(e)})
+        conn.rollback() # エラー発生時はロールバック
+        conn.close()
+        return jsonify({'success': False, 'error': str(e)}), 500
+    finally:
+        if conn:
+            conn.close()
+
+
+@app.route('/api/login', methods=['POST'])
+def login():
+    """
+    ログインエンドポイント。認証情報を受け取り、トークンと有効期限を返す (S1対応)。
+    POST /api/login
+    """
+    data = request.get_json()
+    username = data.get('username')
+    password = data.get('password')
+
+    if not username or not password:
+        return jsonify({'success': False, 'message': 'Username and password are required.'}), 400
+
+    # --- 認証ロジックのシミュレーション ---
+    # 実際のシステムでは、ここでパスワードのハッシュチェックを行う
+    if username == "testuser" and password == "password123":
+        # トークン生成 (簡易的なシミュレーション)
+        token = f"TOKEN_{username}_{int(time.time())}"
+        
+        # 有効期限を設定 (例: 1時間 = 3600秒)
+        expiry_time = time.time() + 3600 
+        
+        # トークンをグローバルキャッシュに登録
+        VALID_TOKENS[token] = {'expiry': expiry_time}
+        
+        logging.info(f"User {username} logged in successfully. Token generated with expiry: {datetime.fromtimestamp(expiry_time)}")
+        
+        # 成功レスポンスを返す
+        return jsonify({
+            'success': True, 
+            'token': token, 
+            'expiry_time': expiry_time
+        })
+    else:
+        # 認証失敗
+        return jsonify({'success': False, 'message': 'Invalid credentials.'}), 401
+
+
+if __name__ == '__main__':
+    # ファイル監視のセットアップ
+    file_manager = QRFileManager()
+    event_handler = QRFileHandler(file_manager)
+    observer = Observer()
+    observer.schedule(event_handler, DATA_DIR, recursive=False)
+    observer.start()
+    
+    logging.info(f"QR Read Service started. Monitoring directory: {DATA_DIR}")
+    
+    # Flaskサーバーの起動
+    try:
+        app.run(host=API_HOST, port=API_PORT, debug=False)
+    finally:
+        observer.stop()
+        observer.join()
