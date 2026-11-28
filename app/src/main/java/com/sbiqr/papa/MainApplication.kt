@@ -8,7 +8,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * SBI QR
- * Version: v1.00-04
+ * Version: v1.00-06
  *
  * アプリ全体の初期化を行うApplicationクラス。
  * 設定管理と認証状態のシングルトンとして機能する。
@@ -23,6 +23,7 @@ class MainApplication : Application() {
             var username: String = "",
             var passwordHash: String = "", // パスワードはハッシュ値で保存
             var authToken: String = "", // 認証トークン
+            var tokenExpiryTime: Long = 0L, // 新規追加: トークンの有効期限 (UNIXタイムスタンプ)
             var isConfigured: Boolean = false
         )
         var config: ServerConfig = ServerConfig()
@@ -52,6 +53,7 @@ class MainApplication : Application() {
         val savedUsername = prefs.getString("server_username", null)
         val savedPasswordHash = prefs.getString("server_password_hash", null)
         val savedAuthToken = prefs.getString("server_auth_token", null)
+        val savedTokenExpiryTime = prefs.getLong("server_token_expiry_time", 0L) // 新規追加
         val isConfigured = prefs.getBoolean("is_configured", false)
 
         if (savedBaseUrl != null) {
@@ -59,6 +61,7 @@ class MainApplication : Application() {
             config.username = savedUsername ?: ""
             config.passwordHash = savedPasswordHash ?: ""
             config.authToken = savedAuthToken ?: ""
+            config.tokenExpiryTime = savedTokenExpiryTime // 新規追加
             config.isConfigured = isConfigured
         }
     }
@@ -66,13 +69,14 @@ class MainApplication : Application() {
     /**
      * 新しい設定を保存する
      */
-    fun saveConfig(baseUrl: String, username: String, passwordHash: String, authToken: String) {
+    fun saveConfig(baseUrl: String, username: String, passwordHash: String, authToken: String, tokenExpiryTime: Long) {
         val prefs = sharedPreferences
         prefs.edit().apply {
             putString("server_base_url", baseUrl)
             putString("server_username", username)
-            putString("server_password_hash", passwordHash) // ハッシュ値を保存
+            putString("server_password_hash", passwordHash)
             putString("server_auth_token", authToken)
+            putString("server_token_expiry_time", tokenExpiryTime.toString()) // 新規追加
             putBoolean("is_configured", true)
             apply()
         }
@@ -81,6 +85,7 @@ class MainApplication : Application() {
         config.username = username
         config.passwordHash = passwordHash
         config.authToken = authToken
+        config.tokenExpiryTime = tokenExpiryTime // 新規追加
         config.isConfigured = true
     }
 }
