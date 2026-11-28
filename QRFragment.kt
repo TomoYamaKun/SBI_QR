@@ -23,9 +23,9 @@ import java.util.concurrent.TimeUnit
 
 /**
  * SBI QR
- * Version: v1.00-07
+ * Version: v1.00-09
  *
- * QR受信・表示画面。サーバーと通信し、QRコードデータを取得する。
+ * QR受信・表示画面。UI表示とユーザー操作の受付に特化する。
  */
 class QRFragment : Fragment() {
 
@@ -34,26 +34,20 @@ class QRFragment : Fragment() {
     private lateinit var progressBar: ProgressBar
     private lateinit var deleteButton: Button // 新規追加: 削除ボタン
 
-    // ネットワーク通信用のスコープ
-    private val coroutineScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
-
-    // Retrofitサービスインスタンス
-    private lateinit var apiService: QrApiService
+    // 責務分離のため、Repositoryを保持する
+    private lateinit var qrRepository: QrRepository
 
     // 状態管理
-    // C2対応: 最後に正常に処理が完了したファイルのタイムスタンプを保持する。
-    // ネットワークエラーで中断した場合、この値が更新されないため、再試行時にこの時点から処理を再開できる。
     private var lastReceivedTimestamp: Long = 0L 
     
-    // C2対応: 現在の処理状態を追跡する列挙型
-    enum class ProcessingState {
+    // C5対応: UIの状態を管理する列挙型
+    enum class UiState {
         IDLE, // 待機中
-        FETCHING_METADATA, // メタデータ取得中
-        FETCHING_IMAGE, // 画像データ取得中
-        DECODING, // 画像デコード中
-        DELETING // サーバーからファイルを削除中
+        LOADING, // データ取得中
+        PROCESSING, // デコード中/削除中
+        ERROR // エラー発生中
     }
-    private var currentState: ProcessingState = ProcessingState.IDLE
+    private var uiState: UiState = UiState.IDLE
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -74,7 +68,7 @@ class QRFragment : Fragment() {
             // 削除処理を非同期で実行
             coroutineScope.launch {
                 // 削除処理は、最後に正常に処理が完了したファイルに対して行う
-                deleteQrFile(lastReceivedTimestamp)
+                qrRepository.deleteQrFile(lastReceivedTimestamp)
             }
         }
 
@@ -85,17 +79,14 @@ class QRFragment : Fragment() {
         val authToken = MainApplication.config.authToken
 
         if (MainApplication.config.isConfigured && authToken.isNotEmpty()) {
-            // Retrofitサービスの初期化
-            apiService = Retrofit.Builder()
-                .baseUrl(baseUrl)
-                .addConverterFactory(GsonConverterFactory.create())
-                .build()
-                .create(QrApiService::class.java)
+            // Repositoryの初期化
+            qrRepository = QrRepository(baseUrl, username, password, authToken)
 
             // サーバー設定が完了している場合、ポーリングを開始する
-            startQrPolling(username, password, authToken)
+            startQrPolling()
         } else {
             // 設定が未完了の場合
+            updateUiState(UiState.ERROR)
             statusTextView.text = "設定が必要です。設定画面からサーバー情報を入力してください。"
             progressBar.visibility = View.GONE
             deleteButton.isEnabled = false
@@ -107,110 +98,46 @@ class QRFragment : Fragment() {
     /**
      * サーバーへのポーリングを開始する
      */
-    private fun startQrPolling(username: String, password: String, authToken: String) {
-        statusTextView.text = "サーバーに接続中..."
-        progressBar.visibility = View.VISIBLE
-
-        // 5秒ごとにポーリングを実行する
-        coroutineScope.launch {
-            while (isActive) {
-                try {
-                    // C2対応: 最後に正常に処理が完了したタイムスタンプから未受信ファイルをチェックする
-                    val newFiles = fetchNewQrFiles(username, password, authToken, lastReceivedTimestamp)
-
-                    if (newFiles.isNotEmpty()) {
-                        // 新しいファイルが見つかった場合、最初のファイルを処理する
-                        val firstFile = newFiles.first()
+    private fun startQrPolling() {
+        // ポーリング処理はRepositoryに委譲する
+        qrRepository.startPolling(
+            lastTimestamp = lastReceivedTimestamp,
+            onNewFileReceived = { metadata ->
+                // 新しいファイルが検出された場合のコールバック
+                updateUiState(ProcessingState.FETCHING_METADATA)
+                statusTextView.text = "新しいQRコードを検出しました: ${metadata.filename}"
+                
+                // 画像データを取得
+                qrRepository.fetchQrImageData(metadata.filename) { imageData ->
+                    if (imageData != null) {
+                        // 画像取得成功
+                        updateUiState(ProcessingState.DECODING)
+                        statusTextView.text = "QRコードをデコード中..."
                         
-                        // C2対応: 処理開始前に状態を更新
-                        updateUiState(ProcessingState.FETCHING_METADATA)
-                        statusTextView.text = "新しいQRコードを検出しました: ${firstFile.filename}"
+                        // 画像をImageViewに表示
+                        displayQrImage(imageData)
                         
-                        // 2. 画像データを取得
-                        val imageData = fetchQrImageData(firstFile.filename, username, password, authToken)
-
-                        if (imageData != null) {
-                            // C2対応: 処理状態を更新
-                            updateUiState(ProcessingState.DECODING)
-                            statusTextView.text = "QRコードをデコード中..."
-                            
-                            // 3. 画像をImageViewに表示
-                            displayQrImage(imageData)
-                            
-                            // 4. 処理完了後、サーバーからファイルを削除する
-                            updateUiState(ProcessingState.DELETING)
-                            deleteQrFile(firstFile.filename, username, password, authToken)
-                            
-                            // 5. タイムスタンプを更新 (正常に処理が完了したことを記録)
-                            lastReceivedTimestamp = firstFile.timestamp.toLong()
-                            updateUiState(ProcessingState.IDLE)
-                            statusTextView.text = "QRコードを受信し、処理を完了しました。"
-                        } else {
-                            // 画像取得失敗時は状態をIDLEに戻し、次のポーリングを待つ
-                            updateUiState(ProcessingState.IDLE)
-                            statusTextView.text = "画像の取得に失敗しました。再試行します。"
-                        }
-                    } else {
+                        // 処理完了後、サーバーからファイルを削除する
+                        updateUiState(ProcessingState.DELETING)
+                        qrRepository.deleteQrFile(metadata.filename)
+                        
+                        // タイムスタンプを更新 (正常に処理が完了したことを記録)
+                        lastReceivedTimestamp = metadata.timestamp.toLong()
                         updateUiState(ProcessingState.IDLE)
-                        statusTextView.text = "QRコードの更新はありません。"
+                        statusTextView.text = "QRコードを受信し、処理を完了しました。"
+                    } else {
+                        // 画像取得失敗時は状態をIDLEに戻し、次のポーリングを待つ
+                        updateUiState(ProcessingState.IDLE)
+                        statusTextView.text = "画像の取得に失敗しました。再試行します。"
                     }
-                } catch (e: Exception) {
-                    // C2対応: ネットワークエラーやその他の例外が発生した場合、状態を保持し、次のポーリングで同じファイルから再試行する
-                    e.printStackTrace()
-                    statusTextView.text = "サーバー接続エラー: ${e.localizedMessage}. 再試行します..."
-                    // currentStateはエラー状態を保持し続けるため、次のループで同じファイルから再試行される
-                } finally {
-                    // 5초待機してから次のポーリングを実行
-                    delay(5000) 
                 }
-            }
-        }
-    }
-
-    /**
-     * サーバーに未受信QRコードのメタデータ一覧を問い合わせる
-     * @param lastTimestamp 最後に正常に受信したファイルのタイムスタンプ
-     */
-    private suspend fun fetchNewQrFiles(username: String, password: String, authToken: String, lastTimestamp: Long): List<QrFileMetadata> = withContext(Dispatchers.IO) {
-        // C2対応: ネットワークエラー時のリトライロジックを実装
-        val maxRetries = 3
-        var attempt = 0
-        while (attempt < maxRetries) {
-            try {
-                // 認証情報とタイムスタンプを渡してAPIを呼び出す
-                return@withContext apiService.getNewQrFiles(username, password, authToken, lastTimestamp)
-            } catch (e: Exception) {
+            },
+            onPollingError = { e ->
+                // C2対応: ネットワークエラーやその他の例外が発生した場合、状態を保持し、次のポーリングで同じファイルから再試行する
                 e.printStackTrace()
-                attempt++
-                if (attempt < maxRetries) {
-                    // 指数バックオフをシミュレート (2^attempt * 100ms)
-                    val delayTime = (1 shl attempt) * 100L
-                    delay(delayTime)
-                } else {
-                    throw e // 最大リトライ回数を超えたら例外を投げる
-                }
+                updateUiState(ProcessingState.ERROR)
+                statusTextView.text = "サーバー接続エラー: ${e.localizedMessage}. 再試行します..."
             }
-        }
-        return@withContext emptyList()
-    }
-
-    /**
-     * 特定のQRコードの画像データを取得する
-     */
-    private suspend fun fetchQrImageData(filename: String, username: String, password: String, authToken: String): ByteArray? = withContext(Dispatchers.IO) {
-        try {
-            // 認証情報を含めてAPIを呼び出す
-            val response = apiService.getQrFile(filename, username, password, authToken)
-            
-            if (response.success && response.image_base64 != null) {
-                // Base64文字列をバイト配列にデコード
-                return@withContext java.util.Base64.getDecoder().decode(response.image_base64)
-            } else {
-                return@withContext null
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            return@withContext null
         }
     }
 
@@ -222,22 +149,94 @@ class QRFragment : Fragment() {
         qrImageView.setImageBitmap(bitmap)
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        // コルーチンをキャンセルしてメモリリークを防ぐ
+        coroutineScope.cancel()
+    }
+}
+
+/**
+ * 責務分離のためのRepositoryパターン
+ * ネットワーク通信、状態管理、ビジネスロジックをカプセル化する。
+ */
+class QrRepository(
+    private val baseUrl: String,
+    private val username: String,
+    private val password: String,
+    private val authToken: String
+) {
+    private val coroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val apiService: QrApiService = Retrofit.Builder()
+        .baseUrl(baseUrl)
+        .addConverterFactory(GsonConverterFactory.create())
+        .build()
+        .create(QrApiService::class.java)
+
+    /**
+     * ポーリング処理を開始する。
+     * @param lastTimestamp 最後に正常に処理が完了したファイルのタイムスタンプ
+     * @param onNewFileReceived 新しいファイルが検出されたときに呼び出されるコールバック
+     * @param onPollingError ポーリング中にエラーが発生したときに呼び出されるコールバック
+     */
+    fun startPolling(
+        lastTimestamp: Long,
+        onNewFileReceived: (QrFileMetadata) -> Unit,
+        onPollingError: (Exception) -> Unit
+    ) {
+        coroutineScope.launch {
+            while (isActive) {
+                try {
+                    // 1. 未受信ファイルがあるかチェック
+                    val newFiles = apiService.getNewQrFiles(username, password, authToken, lastTimestamp)
+
+                    if (newFiles.isNotEmpty()) {
+                        // 新しいファイルが見つかった場合、最初のファイルをコールバックで通知
+                        val firstFile = newFiles.first()
+                        onNewFileReceived(firstFile)
+                    } else {
+                        // ファイルがない場合は何もしない
+                    }
+                } catch (e: Exception) {
+                    // ネットワークエラーやその他の例外が発生した場合、コールバックで通知
+                    onPollingError(e)
+                }
+                // 5秒待機してから次のポーリングを実行
+                kotlinx.coroutines.delay(5000) 
+            }
+        }
+    }
+
+    /**
+     * 特定のQRコードの画像データを取得する
+     */
+    suspend fun fetchQrImageData(filename: String): ByteArray? = withContext(Dispatchers.IO) {
+        try {
+            // 認証情報を含めてAPIを呼び出す
+            val response = apiService.getQrFile(filename, username, password, authToken)
+            
+            if (response.success && response.image_bytes != null) {
+                // バイナリデータとして直接返す
+                return@withContext response.image_bytes
+            } else {
+                return@withContext null
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            return@withContext null
+        }
+    }
+
     /**
      * サーバーからファイルを削除する
      */
-    private suspend fun deleteQrFile(filename: String, username: String, password: String, authToken: String) = withContext(Dispatchers.IO) {
+    suspend fun deleteQrFile(filename: String) = withContext(Dispatchers.IO) {
         try {
             // 認証情報を含めてAPIを呼び出す
             apiService.deleteQrFile(filename, username, password, authToken)
         } catch (e: Exception) {
             e.printStackTrace()
         }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        // コルーチンをキャンセルしてメモリリークを防ぐ
-        coroutineScope.cancel()
     }
 }
 
@@ -253,12 +252,12 @@ data class QrFileMetadata(
 )
 
 /**
- * QRコード画像データレスポンスのデータクラス
+ * QRコード画像データレスポンスのデータクラス (C3対応: バイナリデータを受け取る)
  */
 data class QrFileResponse(
     val success: Boolean,
     val filename: String,
-    val image_base64: String?,
+    val image_bytes: ByteArray?, // Base64ではなくByteArrayとして受信
     val metadata: Map<String, Any>?
 )
 
