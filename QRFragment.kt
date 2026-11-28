@@ -138,7 +138,7 @@ class QRFragment : Fragment() {
                 updateUiState(ProcessingState.ERROR)
                 statusTextView.text = "サーバー接続エラー: ${e.localizedMessage}. 再試行します..."
             }
-        }
+        )
     }
 
     /**
