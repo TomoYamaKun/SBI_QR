@@ -12,7 +12,7 @@
 import os
 import time
 import sqlite3
-from datetime import datetime # datetimeを明示的にインポート
+from datetime import datetime
 from flask import Flask, jsonify, request
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
@@ -39,7 +39,7 @@ file_list_cache = []
 cache_time = None
 file_manager = None # グローバル変数として定義
 
-# ロギング設定 (P6対応)
+# ロギング設定 (P5対応)
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
 # --------------------------- データベース管理 ---------------------------
