@@ -12,6 +12,7 @@
 import os
 import time
 import sqlite3
+from datetime import datetime # datetimeを明示的にインポート
 from flask import Flask, jsonify, request
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
