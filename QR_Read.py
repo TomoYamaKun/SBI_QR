@@ -7,6 +7,7 @@
 3. Flask API で画像取得/削除処理を提供
 4. 認証トークンによるAPIアクセス制御を実装 (トークン有効期限チェックを含む)
 5. ファイル監視とAPI処理を分離し、メッセージキューを介して連携 (S3対応)
+6. ログ出力時に機密情報をマスキング (S4対応)
 """
 
 import os
@@ -43,7 +44,27 @@ file_manager = None # グローバル変数として定義
 file_detection_queue = queue.Queue()
 
 # ロギング設定 (P5対応)
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+# ログ出力前に機密情報をマスキングするカスタムロガーを設定
+class MaskingFormatter(logging.Formatter):
+    def format(self, record):
+        message = super().format(record)
+        # 機密情報マスキングのロジック
+        # 認証トークンやパスワード、QRペイロード（Base64文字列）を検出してマスキング
+        
+        # 1. トークン/認証情報マスキング (Bearer TOKEN_...)
+        message = message.replace("Bearer TOKEN_", "Bearer *****")
+        
+        # 2. Base64データマスキング (一般的なBase64のパターンを検出)
+        # 例: iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg== のような長い文字列
+        # ここでは、ログメッセージ内の長いBase64文字列を検出してマスキングする簡易的な処理を行う
+        import re
+        message = re.sub(r'[a-zA-Z0-9+/]{50,}', '********', message)
+        
+        return message
+
+formatter = MaskingFormatter('%(asctime)s - %(levelname)s - %(message)s')
+logging.basicConfig(level=logging.INFO, format=formatter)
+
 
 # --- セキュリティ関連のグローバル状態 ---
 # トークンと有効期限を管理する簡易的なキャッシュ（本番環境ではRedisなどを使用すべき）
