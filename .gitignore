@@ -10,3 +10,9 @@
 /captures
 .externalNativeBuild
 
+.aider*
+
+# Aider local conversation history
+.aider.chat.history.md
+.aider.input.history
+.aider.llm.history
