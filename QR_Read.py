@@ -9,6 +9,7 @@
 5. ファイル監視とAPI処理を分離し、メッセージキューを介して連携 (S3対応)
 6. ログ出力時に機密情報をマスキング (S4対応)
 7. DBを唯一の真実の源泉とする設計を徹底 (S5対応)
+8. HTTPS/TLSによる通信暗号化を実装 (C10対応)
 """
 
 import os
@@ -54,6 +55,7 @@ class MaskingFormatter(logging.Formatter):
         message = message.replace("Bearer TOKEN_", "Bearer *****")
         
         # 2. Base64データマスキング (一般的なBase64のパターンを検出)
+        # 例: iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg== のような長い文字列
         import re
         message = re.sub(r'[a-zA-Z0-9+/]{50,}', '********', message)
         
@@ -316,7 +318,6 @@ class QRFileHandler(FileSystemEventHandler):
             file_size = file_stat.st_size
             
             # データベースにファイル情報を登録 (P10対応)
-            # DBを真実の源泉とするため、ここでQUEUEDとして登録する
             update_file_status(filename, 'QUEUED', timestamp)
             update_file_size(filename, file_size)
             
@@ -582,6 +583,10 @@ def worker_process():
 
 
 if __name__ == '__main__':
+    # SSL証明書の設定
+    CERT_FILE = "/etc/letsencrypt/live/www.osaka-cosplayers.net/fullchain.pem"
+    KEY_FILE = "/etc/letsencrypt/live/www.osaka-cosplayers.net/privkey.pem"
+    
     # ファイル監視のセットアップ
     file_manager = QRFileManager()
     event_handler = QRFileHandler(file_manager)
@@ -595,9 +600,9 @@ if __name__ == '__main__':
     
     logging.info(f"QR Read Service started. Monitoring directory: {DATA_DIR}")
     
-    # Flaskサーバーの起動 (APIプロセス)
+    # Flaskサーバーの起動 (APIプロセス) - SSLを有効化
     try:
-        app.run(host=API_HOST, port=API_PORT, debug=False)
+        app.run(host=API_HOST, port=API_PORT, debug=False, ssl_context=(CERT_FILE, KEY_FILE))
     finally:
         observer.stop()
         observer.join()
