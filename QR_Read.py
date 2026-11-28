@@ -305,7 +305,38 @@ class QRFileHandler(FileSystemEventHandler):
             logging.error(f"Error processing new file {filename}: {e}")
 
 
-# --------------------------- Flask アプリケーション定義 ---------------------------
+# --------------------------- トークン検証ミドルウェア ---------------------------
+
+def token_required(f):
+    """
+    トークンが有効期限内であるかを確認するデコレータ
+    """
+    def decorated(*args, **kwargs):
+        auth_header = request.headers.get('Authorization')
+        if not auth_header or not auth_header.startswith('Bearer '):
+            return jsonify({'message': 'Authorization token is missing or invalid format.'}), 401
+
+        token = auth_header.split(' ')[1]
+        
+        # 1. トークンが存在するか確認
+        if token not in VALID_TOKENS:
+            logging.warning(f"Attempted access with unknown token.")
+            return jsonify({'message': 'Invalid token.'}), 401
+
+        # 2. 有効期限をチェック
+        expiry_time = VALID_TOKENS[token]['expiry']
+        current_time = time.time()
+        
+        if current_time > expiry_time:
+            # 期限切れの場合、強制ログアウト処理を実行
+            logging.warning(f"Token expired: {token}. Forcing logout.")
+            del VALID_TOKENS[token] # トークンを無効化
+            return jsonify({'message': 'Token expired. Please log in again.'}), 401
+        
+        # 3. 有効な場合、リクエストを続行
+        return f(*args, **kwargs)
+    return decorated
+
 
 @app.route('/api/qr/files', methods=['GET'])
 @token_required
