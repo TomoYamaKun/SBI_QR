@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * SBI QR
- * Version: v1.00-09
+ * Version: v1.00-10
  *
  * QR受信・表示画面。UI表示とユーザー操作の受付に特化する。
  */
@@ -43,8 +43,8 @@ class QRFragment : Fragment() {
     // C5対応: UIの状態を管理する列挙型
     enum class UiState {
         IDLE, // 待機中
-        LOADING, // データ取得中
-        PROCESSING, // デコード中/削除中
+        LOADING, // データ取得中 (ポーリング中)
+        PROCESSING, // デコード中/削除中 (アクティブな処理中)
         ERROR // エラー発生中
     }
     private var uiState: UiState = UiState.IDLE
