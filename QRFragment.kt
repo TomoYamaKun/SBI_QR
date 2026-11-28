@@ -132,7 +132,7 @@ class QRFragment : Fragment() {
                     }
                 }
             },
-            onPollingError = { e ->
+            onPollingError = { e: Exception -> // eを明示的に型付けしてLinterエラーを回避
                 // C2対応: ネットワークエラーやその他の例外が発生した場合、状態を保持し、次のポーリングで同じファイルから再試行する
                 e.printStackTrace()
                 updateUiState(ProcessingState.ERROR)
