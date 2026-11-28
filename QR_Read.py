@@ -112,6 +112,44 @@ def update_file_size(filename, size):
     conn.commit()
     conn.close()
 
+def initialize_db_from_filesystem():
+    """
+    DBを初期化し、ファイルシステム上の既存のファイルをDBに再登録する (P2対応)
+    """
+    logging.info("--- [DB INIT] Starting database initialization from filesystem ---")
+    
+    # 既存のDBを削除（初期化）
+    try:
+        os.remove(DB_FILE_PATH)
+        logging.info("--- [DB INIT] Existing database file deleted. ---")
+    except FileNotFoundError:
+        logging.info("--- [DB INIT] Database file not found. Proceeding. ---")
+    except Exception as e:
+        logging.error(f"Error deleting old DB file: {e}")
+        return False
+
+    # ファイルシステムをスキャンし、DBに再登録
+    file_manager.scan_files()
+    
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    
+    for file_info in file_manager.scan_files():
+        filename = file_info['filename']
+        timestamp = file_info['timestamp']
+        file_size = file_info['file_size']
+        
+        # ファイルが存在する場合、QUEUEDステータスでDBに登録
+        cursor.execute("""
+            INSERT OR REPLACE INTO qr_files (filename, timestamp, file_size, status)
+            VALUES (?, ?, ?, ?)
+        """, (filename, timestamp, file_size, 'QUEUED'))
+        
+    conn.commit()
+    conn.close()
+    logging.info("--- [DB INIT] Database successfully reconfigured from filesystem. ---")
+    return True
+
 
 # --------------------------- ファイル管理クラス ---------------------------
 
