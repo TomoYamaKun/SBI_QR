@@ -1,3 +1,4 @@
+// SBI QR - Version: v1.00-04
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -11,8 +12,8 @@ android {
         applicationId = "com.sbiqr.papa"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 4
+        versionName = "1.00-04"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -42,6 +43,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.3.2")
 
     implementation("androidx.appcompat:appcompat:1.2.0")
+    implementation("androidx.fragment:fragment:1.3.6")
     implementation("com.google.android.material:material:1.2.1")
     implementation("androidx.constraintlayout:constraintlayout:2.0.4")
     testImplementation("junit:junit:4.13.2")
