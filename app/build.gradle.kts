@@ -1,4 +1,4 @@
-// SBI QR - Version: v1.00-04
+// SBI QR - Version: v1.00-09
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -13,7 +13,7 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = 4
-        versionName = "1.00-04"
+        versionName = "1.00-09"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
