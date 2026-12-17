@@ -1,7 +1,7 @@
 /**
  * SBI QR
  * AppSettings.kt
- * Version: v1.00-10
+ * Version: v1.00-12
  *
  * アプリ接続設定データの共通モデルを定義する。
  * ホスト名・ポート・認証情報を保持し、HTTPSベースURLを組み立てる。

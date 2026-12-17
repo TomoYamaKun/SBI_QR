@@ -1,12 +1,15 @@
-package com.sbiqr.papa
-
 /**
  * SBI QR
+ * AppVersion.kt
  * Version: v1.00-12
  *
- * アプリのバージョン情報を一元管理する。
+ * アプリ全体のバージョン定数を管理する共通基盤ファイル。
+ * build.gradle.kts の versionCode / versionName と整合させる。
  */
+package com.sbiqr.papa
+
 object AppVersion {
-    const val VERSION_NAME = "1.00-12"
-    const val VERSION_CODE =12
+    const val VERSION_NAME: String = "v1.00-12"
+    const val VERSION_CODE: Int = 6
+    const val BRANCH_NAME: String = "v1.00"
 }
