@@ -1,4 +1,11 @@
-// SBI QR - Version: v1.00-09
+/**
+ * SBI QR
+ * build.gradle.kts
+ * Version: v1.00-10
+ *
+ * アプリモジュールのビルド設定を定義する。
+ * Java/Kotlinターゲットを17に設定し、SDKおよび依存関係を管理する。
+ */
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -12,8 +19,8 @@ android {
         applicationId = "com.sbiqr.papa"
         minSdk = 29
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.00-09"
+        versionCode = 5
+        versionName = "1.00-12"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -28,11 +35,11 @@ android {
         }
     }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_1_8
-        targetCompatibility = JavaVersion.VERSION_1_8
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions {
-        jvmTarget = "1.8"
+        jvmTarget = "17"
     }
 }
 
@@ -50,4 +57,3 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.1.2")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.3.0")
 }
-

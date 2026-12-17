@@ -1,11 +1,13 @@
-package com.sbiqr.papa.model
-
 /**
  * SBI QR
- * Version: v1.00-04
+ * LogEntry.kt
+ * Version: v1.00-10
  *
- * 通信ログ・デバッグログで共通利用するログデータ。
+ * 通信ログおよびデバッグログの共通レコードモデルを定義する。
+ * 発生日時・ログレベル・カテゴリ・メッセージを保持する。
  */
+package com.sbiqr.papa.model
+
 data class LogEntry(
     val timestamp: Long,
     val level: String,

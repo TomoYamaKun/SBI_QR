@@ -1,19 +1,21 @@
-package com.sbiqr.papa.model
-
 /**
  * SBI QR
- * Version: v1.00-03
+ * AppSettings.kt
+ * Version: v1.00-10
  *
- * 設定画面と受信部で共有する接続設定。
- * passwordはメモリ上でのみ扱い、永続化はSecureStorageに委譲する。
+ * アプリ接続設定データの共通モデルを定義する。
+ * ホスト名・ポート・認証情報を保持し、HTTPSベースURLを組み立てる。
  */
+package com.sbiqr.papa.model
+
 data class AppSettings(
     val host: String = "",
     val port: Int = 7605,
     val username: String = "",
     val password: String = ""
 ) {
-    /** HTTPS固定。画面側でURLを個別に組み立てないための共通値。 */
-    val baseUrl: String
-        get() = "https://$host:$port"
+    fun buildBaseUrl(): String {
+        val trimmedHost = host.trim()
+        return "https://$trimmedHost:$port"
+    }
 }
