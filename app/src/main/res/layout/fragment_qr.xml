@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SBI QR - Version: v1.00-14 -->
+
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:background="@android:color/white">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:id="@+id/text_qr_connection_state"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#F1F3F4"
+            android:padding="12dp"
+            android:text="状態: 未接続 — 待機中"
+            android:textColor="#202124"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_qr_info"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center"
+            android:text="現在表示中のQRはありません"
+            android:textColor="#5F6368"
+            android:textSize="13sp" />
+
+        <ImageView
+            android:id="@+id/image_qr_code"
+            android:layout_width="280dp"
+            android:layout_height="280dp"
+            android:layout_marginTop="16dp"
+            android:background="#FAFAFA"
+            android:contentDescription="受信QRコード画像"
+            android:scaleType="fitCenter" />
+
+        <Button
+            android:id="@+id/button_qr_processed"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:enabled="false"
+            android:text="処理済み（ACK送信）" />
+
+        <Button
+            android:id="@+id/button_qr_reconnect"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="再接続" />
+
+        <Button
+            android:id="@+id/button_qr_open_settings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="接続設定を開く" />
+
+    </LinearLayout>
+</ScrollView>

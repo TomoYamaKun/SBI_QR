@@ -1,7 +1,7 @@
 /**
  * SBI QR
  * build.gradle.kts
- * Version: v1.00-10
+ * Version: v1.00-18
  *
  * アプリモジュールのビルド設定を定義する。
  * Java/Kotlinターゲットを17に設定し、SDKおよび依存関係を管理する。
@@ -20,7 +20,7 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = 5
-        versionName = "1.00-13"
+        versionName = "1.00-18"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
