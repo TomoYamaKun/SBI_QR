@@ -2,11 +2,10 @@
  * SBI QR
  * Folder: ui/qr
  * File: QrFragment.kt
- * Version: v1.00-17
+ * Version: v1.00-19
  *
  * QR画像を表示し、受信ループ制御と処理済み通知（ACK）操作を連携する画面。
- * QR画面が表示されている間のみ受信動作を行い、バックグラウンド常駐は行わない。
- * 通信イベントは CommunicationLogger、未処理QRは QrQueueManager で扱う。
+ * ログ出力は CommunicationLogger に委譲し、QR画面にはログ表示やログ文言のToastを出さない。
  */
 package com.sbiqr.papa.ui.qr
 
@@ -16,7 +15,6 @@ import android.view.View
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.TextView
-import android.widget.Toast
 import androidx.fragment.app.Fragment
 import com.sbiqr.papa.MainActivity
 import com.sbiqr.papa.R
@@ -152,7 +150,7 @@ class QrFragment : Fragment(R.layout.fragment_qr) {
                             is ApiResult.Error -> {
                                 val nextState = connectionManager.recordFailure()
                                 val delayMs = connectionManager.nextReconnectDelayMs()
-                                postState(nextState, "認証失敗: ${loginRes.message}")
+                                postState(nextState, "認証失敗")
                                 postCommError("サーバー認証失敗: ${loginRes.message}")
                                 sleepQuietly(delayMs)
                                 continue
@@ -186,7 +184,7 @@ class QrFragment : Fragment(R.layout.fragment_qr) {
                             }
                             val nextState = connectionManager.recordFailure()
                             val delayMs = connectionManager.nextReconnectDelayMs()
-                            postState(nextState, pollRes.message)
+                            postState(nextState, "受信待機エラー")
                             postCommError("QR受信エラー: ${pollRes.message}")
                             sleepQuietly(delayMs)
                         }
@@ -216,13 +214,13 @@ class QrFragment : Fragment(R.layout.fragment_qr) {
         val settings = try {
             settingsRepository.load()
         } catch (_: Exception) {
-            Toast.makeText(requireContext(), "設定読み込みに失敗しました", Toast.LENGTH_SHORT).show()
+            renderState(ConnectionState.ERROR, "設定読み込みに失敗しました")
             return
         }
 
         isAckSending = true
         processedButton.isEnabled = false
-        renderState(connectionManager.currentState(), "処理済み通知（ACK）送信中...")
+        renderState(connectionManager.currentState(), "処理済み通知送信中...")
 
         Thread {
             val result = qrReceiver.notifyProcessed(settings, targetQr)
@@ -234,21 +232,18 @@ class QrFragment : Fragment(R.layout.fragment_qr) {
                             qrQueueManager.deleteAfterAck(targetQr.imageFilePath, true)
                             currentQr = null
                             renderQr(null)
-                            renderState(ConnectionState.CONNECTED, "処理済み通知完了（次のQRを待機中）")
+                            renderState(ConnectionState.CONNECTED, "処理済み通知完了")
                             CommunicationLogger.logInfo(requireContext(), "QR処理済みACK完了: id=${targetQr.qrId}")
-                            Toast.makeText(requireContext(), "処理済み通知を送信しました", Toast.LENGTH_SHORT).show()
                         } else {
                             processedButton.isEnabled = true
-                            renderState(ConnectionState.ERROR, "ACK確認に失敗しました（画像保持中）")
+                            renderState(ConnectionState.ERROR, "処理済み確認に失敗しました")
                             CommunicationLogger.logError(requireContext(), "QR ACK確認失敗: id=${targetQr.qrId}")
-                            Toast.makeText(requireContext(), "ACK確認に失敗しました", Toast.LENGTH_SHORT).show()
                         }
                     }
                     is ApiResult.Error -> {
                         processedButton.isEnabled = true
-                        renderState(ConnectionState.ERROR, "ACK送信失敗: ${result.message}")
+                        renderState(ConnectionState.ERROR, "処理済み通知に失敗しました")
                         CommunicationLogger.logError(requireContext(), "QR ACK送信失敗: ${result.message}")
-                        Toast.makeText(requireContext(), "ACK送信に失敗しました: ${result.message}", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
