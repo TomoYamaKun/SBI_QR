@@ -1,4 +1,23 @@
+<!-- SBI QR - Version: v1.00-04 -->
 <resources>
-    <string name="app_name">SBI_QR</string>
+    <string name="app_name">SBI QR</string>
+    <string name="settings_loaded">保存済み設定を読み込みました。</string>
+    <string name="settings_load_error">設定の読み込みに失敗しました。再保存してください。</string>
+    <string name="settings_saved">設定を保存しました。</string>
+    <string name="settings_save_error">設定の保存に失敗しました。</string>
+    <string name="settings_validation_error">入力内容を確認してください。</string>
+    <string name="error_host">ホスト名を正しく入力してください（https://やポート番号は不要）。</string>
+    <string name="error_port">ポート番号は1～65535で入力してください。</string>
+    <string name="error_username">ユーザー名を入力してください。</string>
+    <string name="error_password">パスワードを入力してください。</string>
+    <string name="connection_test_api_pending">サーバーAPI仕様が未確定のため、接続テストは未実装です。</string>
+    <string name="log_loading">ログを読み込んでいます。</string>
+    <string name="log_empty">本日のログはありません。</string>
+    <string name="log_count">表示件数：%1$d件</string>
+    <string name="log_nothing_to_copy">コピーするログがありません。</string>
+    <string name="log_copied">ログをクリップボードへコピーしました。</string>
+    <string name="log_clear_title">ログのクリア</string>
+    <string name="log_clear_confirm">本日のログをすべて削除します。よろしいですか？</string>
+    <string name="log_clear">クリア</string>
+    <string name="cancel">キャンセル</string>
 </resources>
-
