@@ -37,83 +37,148 @@ class MainActivity : AppCompatActivity() {
     private var originalPaddingBottom = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        installStartupCrashHandler()
+        safeLog("onCreate 開始")
 
-        // 全画面表示を解除
-        window.clearFlags(
-            WindowManager.LayoutParams.FLAG_FULLSCREEN
-        )
+        try {
+            super.onCreate(savedInstanceState)
+            safeLog("super.onCreate 完了")
+        } catch (t: Throwable) {
+            safeLog("super.onCreate 例外: ${t.javaClass.simpleName}: ${t.message}")
+            super.onCreate(savedInstanceState)
+        }
 
-        window.addFlags(
-            WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
-        )
-
-        val primaryColor = getColor(R.color.colorPrimary)
-
-        // システムバーの色
-        window.statusBarColor = primaryColor
-        window.navigationBarColor = Color.BLACK
-
-        // ステータスバーのアイコンを白色にする
-        if (Build.VERSION.SDK_INT >= 30) {
-            window.insetsController?.setSystemBarsAppearance(
-                0,
-                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+        try {
+            window.clearFlags(
+                WindowManager.LayoutParams.FLAG_FULLSCREEN
             )
-        } else {
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility =
-                window.decorView.systemUiVisibility and
-                    View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
+            )
+
+            val primaryColor = try {
+                getColor(R.color.colorPrimary)
+            } catch (_: Throwable) {
+                Color.BLACK
+            }
+
+            window.statusBarColor = primaryColor
+            window.navigationBarColor = Color.BLACK
+
+            if (Build.VERSION.SDK_INT >= 30) {
+                window.insetsController?.setSystemBarsAppearance(
+                    0,
+                    android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility =
+                    window.decorView.systemUiVisibility and
+                        View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+            }
+
+            if (Build.VERSION.SDK_INT >= 29) {
+                window.isNavigationBarContrastEnforced = false
+            }
+
+            if (Build.VERSION.SDK_INT >= 30) {
+                window.setDecorFitsSystemWindows(false)
+            }
+            safeLog("Window設定 完了")
+        } catch (t: Throwable) {
+            safeLog("Window設定 例外: ${t.javaClass.simpleName}: ${t.message}")
         }
 
-        // ナビゲーションバーのコントラスト自動変更を抑止
-        if (Build.VERSION.SDK_INT >= 29) {
-            window.isNavigationBarContrastEnforced = false
+        try {
+            setContentView(R.layout.activity_main)
+            safeLog("setContentView 完了")
+        } catch (t: Throwable) {
+            safeLog("setContentView 例外: ${t.javaClass.simpleName}: ${t.message}")
+            return
         }
 
-        // Android 11以降はシステム領域を明示的に処理
-        if (Build.VERSION.SDK_INT >= 30) {
-            window.setDecorFitsSystemWindows(false)
+        val rootView = findViewById<LinearLayout?>(R.id.main_root)
+        val menuView = findViewById<LinearLayout?>(R.id.tab_menu)
+        if (rootView == null || menuView == null) {
+            safeLog("View取得失敗: main_root=$rootView, tab_menu=$menuView")
+            return
         }
 
-        setContentView(R.layout.activity_main)
-
-        mainRoot = findViewById(R.id.main_root)
-        tabMenu = findViewById(R.id.tab_menu)
+        mainRoot = rootView
+        tabMenu = menuView
 
         originalPaddingLeft = mainRoot.paddingLeft
         originalPaddingTop = mainRoot.paddingTop
         originalPaddingRight = mainRoot.paddingRight
         originalPaddingBottom = mainRoot.paddingBottom
 
-        setupWindowInsets()
+        try {
+            setupWindowInsets()
+            safeLog("setupWindowInsets 完了")
+        } catch (t: Throwable) {
+            safeLog("setupWindowInsets 例外: ${t.javaClass.simpleName}: ${t.message}")
+        }
 
-        LogStorage.cleanupOldFiles(applicationContext)
-        LogUtil.debugInfo(applicationContext, "アプリ起動")
+        try {
+            LogStorage.cleanupOldFiles(applicationContext)
+            safeLog("cleanupOldFiles 完了")
+        } catch (t: Throwable) {
+            safeLog("cleanupOldFiles 例外: ${t.javaClass.simpleName}: ${t.message}")
+        }
 
-        findViewById<Button>(R.id.button_tab_settings).setOnClickListener {
+        safeLog("アプリ起動")
+
+        findViewById<Button?>(R.id.button_tab_settings)?.setOnClickListener {
             showScreen(SCREEN_SETTINGS)
         }
 
-        findViewById<Button>(R.id.button_tab_communication).setOnClickListener {
+        findViewById<Button?>(R.id.button_tab_communication)?.setOnClickListener {
             showScreen(SCREEN_COMMUNICATION)
         }
 
-        findViewById<Button>(R.id.button_tab_debug).setOnClickListener {
+        findViewById<Button?>(R.id.button_tab_debug)?.setOnClickListener {
             showScreen(SCREEN_DEBUG)
         }
 
-        applyMenuPosition()
+        try {
+            applyMenuPosition()
+            safeLog("applyMenuPosition 完了")
+        } catch (t: Throwable) {
+            safeLog("applyMenuPosition 例外: ${t.javaClass.simpleName}: ${t.message}")
+        }
 
-        if (savedInstanceState == null) {
-            showScreen(SCREEN_SETTINGS)
+        val initialScreen = if (savedInstanceState == null) {
+            SCREEN_SETTINGS
         } else {
-            currentScreen = savedInstanceState.getString(
+            savedInstanceState.getString(
                 KEY_CURRENT_SCREEN,
                 SCREEN_SETTINGS
+            ) ?: SCREEN_SETTINGS
+        }
+
+        showScreen(initialScreen)
+        safeLog("onCreate 終了")
+    }
+
+    private fun installStartupCrashHandler() {
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            val traceTop = throwable.stackTrace.firstOrNull()?.toString() ?: "no-stack"
+            safeLog(
+                "未処理例外 [thread=${thread.name}]: ${throwable.javaClass.simpleName}: ${throwable.message} @ $traceTop"
             )
-            showScreen(currentScreen)
+            previousHandler?.uncaughtException(thread, throwable)
+        }
+    }
+
+    private fun safeLog(message: String) {
+        try {
+            LogUtil.debugInfo(applicationContext, message)
+        } catch (_: Throwable) {
+            try {
+                android.util.Log.d("SBI_QR_DEBUG", message)
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -175,7 +240,7 @@ class MainActivity : AppCompatActivity() {
      */
     fun applyMenuPosition() {
 
-        if (!::mainRoot.isInitialized) return
+        if (!::mainRoot.isInitialized || !::tabMenu.isInitialized) return
 
         val prefs = getSharedPreferences(
             DISPLAY_PREFS,
@@ -217,13 +282,11 @@ class MainActivity : AppCompatActivity() {
             mainRoot.addView(tabMenu, params)
         }
 
-        LogUtil.debugInfo(
-            applicationContext,
-            "メニュー配置変更: $position / ${offsetDp}dp"
-        )
+        safeLog("メニュー配置変更: $position / ${offsetDp}dp")
     }
 
     private fun showScreen(screen: String) {
+        safeLog("showScreen 開始: $screen")
 
         if (
             screen == currentScreen &&
@@ -235,24 +298,29 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val fragment: Fragment = when (screen) {
-            SCREEN_COMMUNICATION -> CommunicationLogFragment()
-            SCREEN_DEBUG -> DebugLogFragment()
-            else -> SettingsFragment()
+        val fragment: Fragment = try {
+            when (screen) {
+                SCREEN_COMMUNICATION -> CommunicationLogFragment()
+                SCREEN_DEBUG -> DebugLogFragment()
+                else -> SettingsFragment()
+            }
+        } catch (t: Throwable) {
+            safeLog("Fragment生成失敗 ($screen): ${t.javaClass.simpleName}: ${t.message}")
+            DebugLogFragment()
         }
 
         currentScreen = screen
 
-        supportFragmentManager.beginTransaction()
-            .replace(R.id.fragment_container, fragment)
-            .commit()
+        try {
+            supportFragmentManager.beginTransaction()
+                .replace(R.id.fragment_container, fragment)
+                .commitAllowingStateLoss()
+            safeLog("Fragment commit 完了: ${fragment.javaClass.simpleName}")
+        } catch (t: Throwable) {
+            safeLog("Fragment commit 失敗: ${t.javaClass.simpleName}: ${t.message}")
+        }
 
         updateTitle(screen)
-
-        LogUtil.debugInfo(
-            applicationContext,
-            "画面切替: $screen"
-        )
     }
 
     private fun updateTitle(screen: String) {
